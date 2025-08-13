@@ -1,0 +1,15 @@
+.{
+    .seed = 154948377675670833,
+    // .seed = null,
+
+    .frame = .{ .width = 12, .height = 5.5 },
+    .dpu = 700,
+
+    .n_affs = 2,
+    .std_dev = 0.8,
+
+    .n_iters = 1_000_000_000,
+    .n_seeds = 1,
+
+    .nonlins = .{ .swirl, .handkerchief, .sin },
+}

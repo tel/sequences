@@ -1,0 +1,12 @@
+.{
+    .frame = .{ .width = 11, .height = 5 },
+    .dpu = 700,
+
+    .seed = null, // 818671553085935635
+
+    .niter = 1_000_000_000,
+    .out_of_bounds_limit = 10_000,
+    .scale = 0.0002,
+    .start_width = 0.9,
+
+}

@@ -1,0 +1,758 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{geometry}
+\usepackage{hyperref}
+\geometry{margin=1in}
+
+\title{Perceptual Tone Mapping for Iterative Visualization Systems}
+\author{Technical Report}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Recommended Approach}
+
+For iterative systems generating abstract visualizations through recurrence relations $f: S \to S$ with observation function $o: S \to (x, y, L, a, b)$, we recommend accumulation directly in Oklab color space with perceptually-aware tone mapping.
+
+\subsection{Complete Pipeline}
+
+\subsubsection{Step 1: Accumulation in Oklab}
+Given observation at time $t$ producing $(x_t, y_t, L_{\Delta}, a_{\Delta}, b_{\Delta})$ where the pixel at $(x_t, y_t)$ receives light:
+
+\begin{align}
+L_{\text{new}} &= L_{\text{old}} + L_{\Delta} \\
+a_{\text{new}} &= \frac{a_{\text{old}} \cdot w_{\text{old}} + a_{\Delta} \cdot L_{\Delta}}{w_{\text{old}} + L_{\Delta}} \\
+b_{\text{new}} &= \frac{b_{\text{old}} \cdot w_{\text{old}} + b_{\Delta} \cdot L_{\Delta}}{w_{\text{old}} + L_{\Delta}}
+\end{align}
+
+where $w_{\text{old}} = \max(L_{\text{old}}, \epsilon)$ prevents division by zero and weights chromaticity by accumulated lightness.
+
+\subsubsection{Step 2: Exposure Adjustment}
+Apply exposure in Oklab space:
+\begin{equation}
+L_{\text{exposed}} = L_{\text{accumulated}} \cdot 2^{\text{EV}}
+\end{equation}
+where EV is exposure value in stops. Chroma channels remain unchanged.
+
+\subsubsection{Step 3: Lightness Compression (Khronos Neutral)}
+Apply modified Khronos Neutral tone mapping to lightness:
+\begin{equation}
+L' = \frac{L_{\text{exposed}} - g}{s \cdot (1 + \exp(-k \cdot (L_{\text{exposed}} - m)))} + g
+\end{equation}
+where:
+\begin{itemize}
+\item $g = 0.04$ (lifted blacks)
+\item $s = 1.04$ (scale factor)
+\item $k = 4.5$ (curve steepness)
+\item $m = 0.65$ (midpoint)
+\end{itemize}
+
+\subsubsection{Step 4: Chroma Compression}
+Compute chroma magnitude:
+\begin{equation}
+C = \sqrt{a^2 + b^2}
+\end{equation}
+
+Apply soft knee compression based on compressed lightness:
+\begin{equation}
+C' = \begin{cases}
+C & \text{if } C < t_1(L') \\
+t_1(L') + \frac{(C - t_1(L')) \cdot (t_2 - t_1(L'))}{s + (C - t_1(L'))} & \text{if } C \geq t_1(L')
+\end{cases}
+\end{equation}
+
+where:
+\begin{align}
+t_1(L') &= 0.3 \cdot \min(L', 1 - L') \cdot 2 \\
+t_2 &= 0.4 \\
+s &= 0.1
+\end{align}
+
+This ensures chroma is reduced near black and white points where gamut narrows.
+
+\subsubsection{Step 5: Reconstruction}
+Reconstruct compressed Oklab coordinates:
+\begin{align}
+L_{\text{final}} &= L' \\
+a_{\text{final}} &= a \cdot \frac{C'}{C + \epsilon} \\
+b_{\text{final}} &= b \cdot \frac{C'}{C + \epsilon}
+\end{align}
+
+\subsubsection{Step 6: Artistic Adjustments}
+Apply vibrancy (selective saturation):
+\begin{equation}
+C_{\text{vibrant}} = C_{\text{final}} \cdot (1 + v \cdot (1 - \frac{C_{\text{final}}}{0.4})^2)
+\end{equation}
+where $v \in [0, 1]$ is vibrancy strength.
+
+\subsubsection{Step 7: Conversion to sRGB}
+Convert from Oklab to linear RGB, then apply sRGB transfer function:
+\begin{equation}
+\text{sRGB} = \begin{cases}
+12.92 \cdot \text{RGB}_{\text{linear}} & \text{if } \text{RGB}_{\text{linear}} \leq 0.0031308 \\
+1.055 \cdot \text{RGB}_{\text{linear}}^{1/2.4} - 0.055 & \text{if } \text{RGB}_{\text{linear}} > 0.0031308
+\end{cases}
+\end{equation}
+
+\section{Color Space Bounds and Gamut Limitations}
+
+\subsection{OkLCh Coordinate Bounds}
+
+When working in OkLCh (cylindrical coordinates), understanding the bounds is crucial for dynamical systems:
+
+\subsubsection{Coordinate Ranges}
+\begin{itemize}
+\item \textbf{Lightness (L)}: $L \in [0, 1]$ by definition
+\item \textbf{Hue (h)}: Unbounded, periodic with period $2\pi$
+\item \textbf{Chroma (C)}: $C \in [0, C_{\max}(L, h)]$ where maximum depends on both lightness and hue
+\end{itemize}
+
+\subsection{The sRGB Gamut in Oklab Space}
+
+The displayable gamut forms a complex three-dimensional shape resembling a deformed bicone:
+
+\subsubsection{Gamut Structure}
+\begin{align}
+C_{\max}(L=0, h) &= 0 \quad \text{(black point)} \\
+C_{\max}(L=1, h) &= 0 \quad \text{(white point)} \\
+C_{\max}(L \approx 0.5\text{-}0.7, h) &= \text{peak chroma (hue-dependent)}
+\end{align}
+
+\subsubsection{Hue-Dependent Maximum Chroma}
+Approximate maximum values at optimal lightness:
+\begin{itemize}
+\item Blue ($h \approx 265°$): $C_{\max} \approx 0.31$ at $L \approx 0.45$
+\item Red ($h \approx 30°$): $C_{\max} \approx 0.26$ at $L \approx 0.63$
+\item Green ($h \approx 140°$): $C_{\max} \approx 0.17$ at $L \approx 0.52$
+\item Yellow ($h \approx 110°$): $C_{\max} \approx 0.13$ at $L \approx 0.97$
+\end{itemize}
+
+\subsection{Gamut Boundary Approximations}
+
+\subsubsection{Simple L-Dependent Model}
+A first-order approximation ignoring hue:
+\begin{equation}
+C_{\max}(L) \approx 0.32 \cdot \min(L, 1-L) \cdot 2
+\end{equation}
+
+This captures the bicone shape where chroma vanishes at black and white.
+
+\subsubsection{Hue-Modulated Model}
+Including hue dependence:
+\begin{equation}
+C_{\max}(L, h) \approx 0.32 \cdot \min(L, 1-L) \cdot 2 \cdot g(h)
+\end{equation}
+where $g(h) = 0.8 + 0.2\cos(3h)$ approximates how blues are more chromatic than yellows.
+
+\subsubsection{Precise Gamut Checking}
+For exact validation:
+\begin{equation}
+\text{in\_gamut}(L, C, h) = \begin{cases}
+\text{true} & \text{if all } \text{RGB} \in [0,1]^3 \\
+\text{false} & \text{otherwise}
+\end{cases}
+\end{equation}
+after converting $(L, C, h) \to (L, a, b) \to \text{linear RGB}$.
+
+\subsection{Strategies for Out-of-Gamut Colors}
+
+\subsubsection{Conservative Clamping}
+Restrict generation to valid colors:
+\begin{equation}
+C_{\text{actual}} = \min(C_{\text{generated}}, C_{\max}(L, h))
+\end{equation}
+
+\subsubsection{Artistic Accumulation}
+Allow ``impossible'' colors during iteration:
+\begin{align}
+C_{\text{accumulated}} &\in [0, \infty) \quad \text{(during iteration)} \\
+C_{\text{display}} &= \text{gamut\_map}(C_{\text{accumulated}}) \quad \text{(for output)}
+\end{align}
+
+\subsubsection{Soft Saturation}
+Use smooth functions to naturally bound chroma:
+\begin{equation}
+C = C_{\max}(L) \cdot \tanh(k \cdot E)
+\end{equation}
+where $E$ is system energy and $k$ controls saturation rate.
+
+\subsection{Gamut Mapping Algorithms}
+
+\subsubsection{Closest Point Projection}
+Find minimum distance to gamut boundary:
+\begin{equation}
+(L', C', h') = \arg\min_{(L_g, C_g, h_g) \in \text{Gamut}} \||(L, C, h) - (L_g, C_g, h_g)||
+\end{equation}
+
+\subsubsection{Chroma Reduction}
+Preserve lightness and hue, reduce only chroma:
+\begin{equation}
+C' = \max\{C : (L, C, h) \in \text{Gamut}\}
+\end{equation}
+
+\subsubsection{Path to Gray}
+Linear interpolation toward neutral:
+\begin{equation}
+(L', C', h') = (1-t)(L, C, h) + t(L, 0, h)
+\end{equation}
+where $t = \min\{t : (1-t)(L, C, h) + t(L, 0, h) \in \text{Gamut}\}$.
+
+\subsection{Creative Applications of Gamut Boundaries}
+
+\subsubsection{Gamut as Phase Space Boundary}
+Treat the gamut boundary as a reflecting or absorbing boundary in your dynamical system:
+\begin{equation}
+\text{if } C > C_{\max}(L, h): \quad C_{\text{new}} = 2C_{\max} - C \quad \text{(reflection)}
+\end{equation}
+
+\subsubsection{Gamut Pressure Visualization}
+Accumulate ``pressure'' when colors try to exceed gamut:
+\begin{equation}
+P(x, y) = \sum_{t} \max(0, C_t - C_{\max}(L_t, h_t))
+\end{equation}
+Display this as a separate channel or use it to modulate other properties.
+
+\subsubsection{Imaginary Color Memory}
+Maintain two buffers:
+\begin{itemize}
+\item Physical buffer: Clamped to gamut for display
+\item Imaginary buffer: Unclamped for dynamics
+\end{itemize}
+The difference reveals where your system ``wants'' impossible colors.
+
+\section{Alternative Approaches}
+
+\subsection{AgX-Inspired Oklab Method}
+
+\subsubsection{Inset Transform}
+Before tone mapping, reduce saturation predictively:
+\begin{equation}
+\begin{bmatrix} L_{\text{inset}} \\ a_{\text{inset}} \\ b_{\text{inset}} \end{bmatrix} = 
+\begin{bmatrix} 
+1 & 0 & 0 \\
+0 & 0.8 & 0 \\
+0 & 0 & 0.8
+\end{bmatrix}
+\begin{bmatrix} L \\ a \\ b \end{bmatrix}
++ 
+\begin{bmatrix} 0 \\ 0.1 \cdot \text{sign}(a) \cdot L \\ 0.1 \cdot \text{sign}(b) \cdot L \end{bmatrix}
+\end{equation}
+
+\subsubsection{Log-Logistic Curve}
+\begin{equation}
+f(x) = \frac{c \cdot x^n}{1 + c \cdot x^n}
+\end{equation}
+where $c = 0.8$, $n = 1.2$ for controlled highlight rolloff.
+
+\subsubsection{Outset Transform}
+Restore saturation selectively:
+\begin{equation}
+C_{\text{out}} = C_{\text{in}} \cdot (1 + p \cdot (1 - L'^3))
+\end{equation}
+where $p$ controls saturation restoration strength.
+
+\subsection{Path-to-White Method}
+
+For each pixel, define path from current color to white:
+\begin{equation}
+\vec{p}(t) = (1-t) \cdot (L, a, b) + t \cdot (1, 0, 0)
+\end{equation}
+
+Find intersection with gamut boundary after $L$ compression:
+\begin{equation}
+t^* = \min\{t : \text{Oklab\_to\_RGB}(L', a(1-t), b(1-t)) \in [0,1]^3\}
+\end{equation}
+
+Final color: $\vec{p}(t^*)$ with compressed $L'$.
+
+\subsection{Luminance-Only Mapping in RGB}
+
+\subsubsection{Extraction}
+\begin{equation}
+Y = 0.2126 \cdot R + 0.7152 \cdot G + 0.0722 \cdot B
+\end{equation}
+
+\subsubsection{Tone Mapping}
+Apply any curve $f$ to luminance:
+\begin{equation}
+Y' = f(Y)
+\end{equation}
+
+Common choices for $f$:
+
+\textbf{Reinhard Extended:}
+\begin{equation}
+f(Y) = \frac{Y \cdot (1 + \frac{Y}{Y_{\text{white}}^2})}{1 + Y}
+\end{equation}
+
+\textbf{Hable (Uncharted 2):}
+\begin{equation}
+f(x) = \frac{((x \cdot A + C \cdot B) \cdot x + D \cdot E)}{((x \cdot A + B) \cdot x + D \cdot F)} - \frac{E}{F}
+\end{equation}
+where $A = 0.15$, $B = 0.50$, $C = 0.10$, $D = 0.20$, $E = 0.02$, $F = 0.30$.
+
+\subsubsection{Reconstruction}
+\begin{equation}
+\vec{C}_{\text{out}} = \vec{C}_{\text{in}} \cdot \frac{Y'}{Y + \epsilon}
+\end{equation}
+
+\subsection{Maximum Channel Method}
+
+\begin{align}
+M &= \max(R, G, B) \\
+M' &= f(M) \\
+\vec{C}_{\text{out}} &= \vec{C}_{\text{in}} \cdot \frac{M'}{M + \epsilon}
+\end{align}
+
+Guarantees no channel exceeds 1.0 after mapping.
+
+\section{Exposure Determination Strategies}
+
+\subsection{Percentile-Based}
+Given all pixel lightness values $\{L_i\}$:
+\begin{equation}
+\text{EV} = \log_2\left(\frac{P_{95}(\{L_i\})}{\tau}\right)
+\end{equation}
+where $P_{95}$ is 95th percentile and $\tau \in [0.5, 0.8]$ is target brightness.
+
+\subsection{Entropy Maximization}
+Find exposure maximizing information content:
+\begin{equation}
+\text{EV}^* = \arg\max_{\text{EV}} H(\text{histogram}(f(L \cdot 2^{\text{EV}})))
+\end{equation}
+where $H$ is Shannon entropy.
+
+\subsection{Zone System Mapping}
+Map specific percentile to middle gray:
+\begin{equation}
+\text{EV} = \log_2\left(\frac{0.18}{P_{k}(\{L_i\})}\right)
+\end{equation}
+where $k$ varies based on scene type (typically 12-18\%).
+
+\section{Advanced Variations}
+
+\subsection{Local Adaptation}
+Apply spatially-varying tone mapping using bilateral grid:
+\begin{equation}
+L'(x,y) = f(L(x,y), \bar{L}_{\sigma}(x,y))
+\end{equation}
+where $\bar{L}_{\sigma}$ is Gaussian-weighted local average.
+
+\subsection{Temporal Stability}
+For animated sequences, use exponential smoothing:
+\begin{equation}
+\text{EV}_t = \alpha \cdot \text{EV}_{\text{target}} + (1-\alpha) \cdot \text{EV}_{t-1}
+\end{equation}
+where $\alpha \in [0.01, 0.1]$ controls adaptation speed.
+
+\subsection{Split-Toning}
+Apply different curves to shadows and highlights:
+\begin{equation}
+L' = \begin{cases}
+f_{\text{shadow}}(L) & \text{if } L < L_{\text{mid}} \\
+f_{\text{highlight}}(L) & \text{if } L \geq L_{\text{mid}}
+\end{cases}
+\end{equation}
+with smooth transition via Hermite interpolation.
+
+\section{Parameter Guidelines}
+
+\subsection{For Dense Attractors}
+\begin{itemize}
+\item High exposure value (EV $> 2$)
+\item Aggressive chroma compression ($t_1 = 0.2$)
+\item Low vibrancy ($v < 0.3$)
+\item Consider logarithmic pre-transform
+\end{itemize}
+
+\subsection{For Sparse Systems}
+\begin{itemize}
+\item Conservative exposure (EV $\in [-1, 1]$)
+\item Minimal chroma compression ($t_1 = 0.35$)
+\item High vibrancy ($v > 0.6$)
+\item Linear or slight S-curve
+\end{itemize}
+
+\subsection{For High Dynamic Range}
+\begin{itemize}
+\item Use percentile-based exposure
+\item Strong highlight compression ($Y_{\text{white}} < 1$)
+\item Consider local adaptation
+\item Enable temporal smoothing if animated
+\end{itemize}
+
+\section{Physical and Perceptual Foundations}
+
+\subsection{The Fundamental Problem}
+
+The need for tone mapping arises from a fundamental mismatch between three domains:
+
+\begin{enumerate}
+\item \textbf{Scene radiance}: Real-world luminance spans $\sim$14 orders of magnitude (starlight to sunlight: $10^{-6}$ to $10^{8}$ cd/m²)
+\item \textbf{Capture/simulation}: Renderers accumulate unbounded linear radiance values
+\item \textbf{Display}: Monitors produce $\sim$3 orders of magnitude (0.1 to 500 cd/m²)
+\end{enumerate}
+
+This compression problem has been solved by both evolution (human visual system) and photography (film chemistry), providing inspiration for our digital solutions.
+
+\subsection{Human Visual System as Tone Mapper}
+
+\subsubsection{Logarithmic Response}
+The Weber-Fechner law states that perceived intensity is logarithmic:
+\begin{equation}
+P = k \cdot \log\left(\frac{I}{I_0}\right)
+\end{equation}
+
+This is why exposure in photography uses stops (powers of 2) - each stop feels perceptually uniform. Our visual neurons literally implement compression through saturation of photoreceptor response:
+\begin{equation}
+R = \frac{R_{\max} \cdot I^n}{I^n + \sigma^n}
+\end{equation}
+
+This Michaelis-Menten equation (from biochemistry) is essentially the Reinhard curve! The $\sigma$ term is the half-saturation constant, analogous to our "white point."
+
+\subsubsection{Local Adaptation}
+The retina performs spatially-varying gain control through:
+\begin{itemize}
+\item \textbf{Photoreceptor adaptation}: Each rod/cone adjusts its own sensitivity
+\item \textbf{Lateral inhibition}: Horizontal cells create local contrast enhancement
+\item \textbf{Center-surround receptive fields}: Ganglion cells encode relative, not absolute, luminance
+\end{itemize}
+
+This is why local tone mapping operators work - they mimic retinal processing. The bilateral grid methods approximate the spatial pooling of horizontal cells.
+
+\subsection{Film Chemistry as Tone Mapping}
+
+\subsubsection{The S-Curve Origin}
+Photographic film naturally produces S-curves (characteristic curves) due to:
+\begin{equation}
+D = \gamma \cdot \log_{10}(E) + D_{\text{fog}}
+\end{equation}
+
+where density $D$ relates to exposure $E$. But silver halide grains have:
+\begin{itemize}
+\item \textbf{Toe}: Few grains activated at low exposure (threshold behavior)
+\item \textbf{Linear region}: Proportional response
+\item \textbf{Shoulder}: Grain saturation at high exposure
+\end{itemize}
+
+This creates the classic S-curve that filmic tone mappers emulate. The ACES and Hable curves are mathematical fits to actual film stock measurements.
+
+\subsubsection{Color Film Layers}
+Color film uses three emulsion layers with different spectral sensitivities. Critically, these layers have different characteristic curves, leading to the familiar film "look":
+\begin{itemize}
+\item Blue layer saturates first (sky holds detail)
+\item Red layer has extended shoulder (skin tones preserved)
+\item Cross-talk between layers creates desaturation at extremes
+\end{itemize}
+
+This is why channel-independent tone mapping fails - it ignores the coupled behavior that makes film pleasant.
+
+\subsection{Gamma: A Historical Accident Turned Feature}
+
+\subsubsection{CRT Physics}
+Cathode ray tubes had a power-law response:
+\begin{equation}
+L_{\text{screen}} = V^{\gamma} \quad \text{where } \gamma \approx 2.2
+\end{equation}
+
+Engineers could have corrected this in hardware but realized that encoding the inverse ($V = L^{1/\gamma}$) actually \textit{improved} perceptual uniformity in the signal! This is because human vision is approximately logarithmic, and:
+\begin{equation}
+\log(L) \approx \frac{L^{0.4} - 1}{0.4} \quad \text{for } L \in [0, 1]
+\end{equation}
+
+So gamma encoding accidentally implements perceptual quantization, reducing visible banding.
+
+\subsection{Why Oklab Works}
+
+\subsubsection{Opponent Process Theory}
+After photoreceptors, the visual system encodes color in opponent channels:
+\begin{itemize}
+\item L+M (luminance)
+\item L-M (red-green)
+\item S-(L+M) (blue-yellow)
+\end{itemize}
+
+Oklab approximates these psychophysical channels. This is why manipulating $L$ separately from $a,b$ feels natural - it matches neural encoding.
+
+\subsubsection{Gamut Shape in Perceptual Space}
+The sRGB gamut in Oklab space is roughly bicone-shaped:
+\begin{itemize}
+\item Near $L = 0$ (black): All colors converge to a point
+\item Near $L = 0.5$: Maximum chroma available
+\item Near $L = 1$ (white): Colors converge again
+\end{itemize}
+
+This is why our chroma compression function $t_1(L') = 0.3 \cdot \min(L', 1-L') \cdot 2$ has that specific form - it models the physical gamut boundary.
+
+\subsection{Information Theory Perspective}
+
+\subsubsection{Entropy and Exposure}
+The entropy maximization approach comes from information theory. Given limited output bits, we want to maximize information transfer:
+\begin{equation}
+I(X;Y) = H(Y) - H(Y|X)
+\end{equation}
+
+For deterministic tone mapping, $H(Y|X) = 0$, so we maximize output entropy $H(Y)$. This is why histogram equalization works - it creates maximum entropy output.
+
+\subsubsection{Perceptual Coding}
+The human visual system has non-uniform sensitivity (contrast sensitivity function). Optimal encoding allocates bits according to visibility:
+\begin{equation}
+\text{JND}(L) \approx \begin{cases}
+0.01 & \text{scotopic (rod vision)} \\
+0.01 \cdot L & \text{photopic (cone vision)}
+\end{cases}
+\end{equation}
+
+This Weber fraction means we need finer quantization in shadows than highlights, justifying lifted blacks and compressed whites.
+
+\subsection{Why Simple Clipping Fails}
+
+\subsubsection{Spectral Locus Problem}
+Pure spectral colors (laser light) have maximum physical saturation. When one channel clips:
+\begin{equation}
+(R, G, B) = (1.0, 0.3, 0.1) \to (1.0, 0.3, 0.1) \quad \text{(red clips)}
+\end{equation}
+
+The hue shifts from orange toward yellow as intensity increases, because relative channel ratios change. This is why games with simple tone mapping look bad under bright lights - all colors converge to white along wrong paths.
+
+\subsubsection{The Abney Effect}
+Human perception of hue changes with saturation (Abney effect). At high saturation, our perception of "pure red" requires slightly different wavelengths than at low saturation. Perceptual color spaces partially correct for this, which is another reason to work in Oklab rather than RGB.
+
+\subsection{Design Principles from Physics}
+
+From these foundations, we can derive design principles:
+
+\begin{enumerate}
+\item \textbf{Separate luminance and chrominance}: Matches retinal processing
+\item \textbf{Use soft knees, not hard clips}: Biochemical saturation is gradual
+\item \textbf{Compress chroma at luminance extremes}: Follows gamut geometry
+\item \textbf{Apply S-curves}: Emulates film and neural response
+\item \textbf{Preserve gray axis}: Achromatic colors should remain achromatic
+\item \textbf{Consider local adaptation}: Mimics retinal gain control
+\item \textbf{Work in perceptual space}: Exploits uniformity for better control
+\end{enumerate}
+
+\subsection{Modifications for Abstract Systems}
+
+Since your system generates non-physical light distributions, you have freedom to violate physical constraints:
+
+\begin{itemize}
+\item \textbf{Impossible colors}: You can accumulate negative radiance or imaginary colors, then project to displayable gamut
+\item \textbf{Non-conservation}: Energy doesn't need to be preserved
+\item \textbf{Artistic transforms}: Can apply transforms that would be nonsensical for photos (e.g., hue rotation based on accumulated density)
+\end{itemize}
+
+The key insight: tone mapping is fundamentally about information compression from a high-dimensional space (unbounded HDR) to a low-dimensional one (displayable SDR) while preserving perceptually important features. The physical systems we emulate solved this problem through evolution and chemistry - we can learn from their solutions while adapting them to our unique constraints.
+
+\section{Practical Implementation and Creative Extensions}
+
+\subsection{Designing Your Observation Function}
+
+\subsubsection{Color Palette Generation in Oklab}
+Since you control the observation function $o: S \to (x, y, L, a, b)$, you can design it to produce inherently pleasing colors:
+
+\textbf{Harmonic colors through angle constraints:}
+\begin{equation}
+\theta = \text{atan2}(b, a), \quad \theta_{\text{new}} = \theta_{\text{base}} + k \cdot \frac{2\pi}{n}
+\end{equation}
+where $n \in \{3, 4, 6\}$ gives triadic, tetradic, or hexadic harmony.
+
+\textbf{Saturation by system energy:}
+\begin{equation}
+C = C_{\max} \cdot \left(1 - e^{-\lambda \cdot E(s)}\right)
+\end{equation}
+where $E(s)$ is some energy measure of your state, creating natural variation.
+
+\textbf{Lightness from dynamics:}
+\begin{equation}
+L = L_{\text{base}} + A \cdot \sin(\omega \cdot \|f^n(s) - s\|)
+\end{equation}
+linking brightness to periodic orbits or chaotic behavior.
+
+\subsection{Debugging and Validation}
+
+\subsubsection{Test Patterns}
+Generate these synthetic patterns to validate your pipeline:
+
+\begin{enumerate}
+\item \textbf{Gray ramp}: $L \in [0, 1], a = b = 0$ - should remain perfectly neutral
+\item \textbf{Hue wheel}: Fixed $L = 0.5$, vary $(a,b)$ in circle - hues should be preserved
+\item \textbf{Saturation wedge}: Fixed hue, vary $C$ from 0 to maximum - smooth gradation
+\item \textbf{HDR spikes}: Sparse bright points on dark background - tests highlight behavior
+\end{enumerate}
+
+\subsubsection{Common Artifacts and Solutions}
+
+\begin{tabular}{l|l|l}
+\textbf{Artifact} & \textbf{Cause} & \textbf{Solution} \\
+\hline
+Hue shifts & Channel-independent mapping & Use Oklab or luminance-only \\
+Color banding & Insufficient bit depth & Dither before quantization \\
+Gray contamination & Negative values in RGB & Clamp in Oklab before conversion \\
+Oversaturation & No chroma compression & Add gamut mapping \\
+Flat shadows & Aggressive toe & Lift blacks, reduce contrast \\
+\end{tabular}
+
+\subsection{Performance Optimization}
+
+\subsubsection{Lookup Tables (LUTs)}
+For real-time visualization, precompute tone curves:
+\begin{equation}
+\text{LUT}[i] = f\left(\frac{i}{n-1}\right) \quad i \in [0, n-1]
+\end{equation}
+Use 1D LUTs for curves, 3D LUTs for complex color transforms.
+
+\subsubsection{GPU Considerations}
+\begin{itemize}
+\item Oklab conversion: 3x3 matrix multiply (cheap)
+\item Tone curves: Texture lookup (very cheap)
+\item Local adaptation: Separable bilateral filter (expensive)
+\item Per-pixel chroma compression: Parallel-friendly
+\end{itemize}
+
+Order operations to minimize color space conversions:
+RGB → Oklab → all operations → RGB (not back-and-forth).
+
+\subsection{Creative Extensions}
+
+\subsubsection{Spectral Bloom}
+Add glow to bright regions with wavelength-dependent spread:
+\begin{equation}
+\sigma(\lambda) = \sigma_0 \cdot \left(1 + \alpha \cdot \frac{\lambda - 550}{550}\right)
+\end{equation}
+Red light blooms more than blue, creating chromatic fringing.
+
+\subsubsection{Density-Dependent Hue Rotation}
+Rotate hue based on accumulation density:
+\begin{equation}
+\theta' = \theta + \beta \cdot \log(1 + \rho(x,y))
+\end{equation}
+Creates iridescent effects in high-density regions.
+
+\subsubsection{Temporal Color Evolution}
+Let color temperature drift over iteration time:
+\begin{equation}
+T(t) = T_0 + A \cdot \sin(\omega t) + B \cdot t
+\end{equation}
+Apply Planckian locus transform to create day/night cycles or aging effects.
+
+\subsubsection{Cross-Channel Feedback}
+Use one channel to modulate another:
+\begin{equation}
+a' = a \cdot (1 + \gamma \cdot \text{fract}(n \cdot L))
+\end{equation}
+Creates color banding effects reminiscent of polarized light or thin films.
+
+\subsection{Hybrid Approaches}
+
+\subsubsection{Multi-Scale Decomposition}
+Separate frequency bands and tone map differently:
+\begin{align}
+I &= I_{\text{base}} + I_{\text{detail}} \\
+I'_{\text{base}} &= f_{\text{global}}(I_{\text{base}}) \\
+I'_{\text{detail}} &= g(I_{\text{detail}}) \cdot m(I'_{\text{base}})
+\end{align}
+Preserves fine detail while compressing overall dynamic range.
+
+\subsubsection{Statistical Tone Mapping}
+Instead of fixed curves, use distribution matching:
+\begin{equation}
+F_{\text{out}}^{-1}(F_{\text{in}}(x))
+\end{equation}
+where $F$ is cumulative distribution function. Match output to desired histogram (e.g., beta distribution for pleasing contrast).
+
+\subsection{Advanced Color Grading}
+
+\subsubsection{Color Decision List (CDL)}
+Industry-standard ASC-CDL operations in order:
+\begin{align}
+\text{Slope} &: C' = C \cdot s \\
+\text{Offset} &: C'' = C' + o \\
+\text{Power} &: C''' = (C'')^p \\
+\text{Saturation} &: C_{\text{final}} = L + (C''' - L) \cdot \text{sat}
+\end{align}
+
+\subsubsection{Split-Toning by Lightness}
+Different color casts for shadows/highlights:
+\begin{equation}
+(a', b') = (a, b) + w(L) \cdot (a_{\text{shadow}}, b_{\text{shadow}}) + (1-w(L)) \cdot (a_{\text{highlight}}, b_{\text{highlight}})
+\end{equation}
+where $w(L) = \text{smoothstep}(L, 0.3, 0.7)$.
+
+\subsection{Experimental Directions}
+
+\subsubsection{Machine Learning Integration}
+\begin{itemize}
+\item Train neural network on (HDR, professional LDR) pairs
+\item Use differentiable tone mapping for end-to-end optimization
+\item Learn observation function parameters that produce pleasing results
+\end{itemize}
+
+\subsubsection{Perceptual Metrics}
+Optimize parameters using:
+\begin{itemize}
+\item FLIP: Perceptual difference metric
+\item ColorChecker accuracy: Preserve known color relationships
+\item Contrast sensitivity: Maintain visible detail across frequencies
+\end{itemize}
+
+\subsubsection{Non-Standard Color Spaces}
+Experiment with accumulation in:
+\begin{itemize}
+\item \textbf{IPT}: Alternative perceptual space, better hue linearity
+\item \textbf{JzAzBz}: HDR-capable perceptual space
+\item \textbf{Spectral}: Accumulate wavelengths, then integrate to RGB
+\item \textbf{Imaginary}: Allow negative/impossible colors during accumulation
+\end{itemize}
+
+\subsection{Suggested Experiments}
+
+\begin{enumerate}
+\item \textbf{Chaos-driven parameters}: Link tone mapping parameters to Lyapunov exponents or fractal dimension of your system
+\item \textbf{Dual accumulation}: Maintain two buffers with different color spaces, blend based on local properties
+\item \textbf{Backwards mapping}: Start with desired output distribution, inverse-map to determine observation function
+\item \textbf{Perception-inspired accumulation}: Weight contributions by contrast sensitivity function
+\item \textbf{Fourier domain operations}: Apply tone mapping to magnitude/phase separately
+\end{enumerate}
+
+\subsection{Further Reading}
+
+\textbf{Foundational Papers:}
+\begin{itemize}
+\item Reinhard et al. (2002): "Photographic Tone Reproduction"
+\item Mantiuk et al. (2008): "Display Adaptive Tone Mapping"
+\item Eilertsen et al. (2017): "HDR Image Reconstruction from a Single Exposure"
+\end{itemize}
+
+\textbf{Color Science:}
+\begin{itemize}
+\item Fairchild: "Color Appearance Models" (book)
+\item Sharma: "Digital Color Imaging Handbook"
+\item Hunt \& Pointer: "Measuring Colour"
+\end{itemize}
+
+\textbf{Implementation Resources:}
+\begin{itemize}
+\item \texttt{https://github.com/sobotka/AgX} - AgX implementation
+\item \texttt{https://bottosson.github.io/posts/oklab/} - Oklab details
+\item Khronos PBR Neutral specification
+\item ACES technical documentation
+\end{itemize}
+
+\section{Final Thoughts}
+
+Tone mapping for abstract visualization is fundamentally different from photography or physically-based rendering. You have complete control over the light generation process, so you can co-design the observation function and tone mapping operator to work together. Consider:
+
+\begin{itemize}
+\item Your system dynamics (periodic, chaotic, convergent) should inform your color mapping
+\item The tone mapper is part of your artistic medium, not just a technical necessity
+\item Perceptual uniformity (Oklab) gives you predictable, intuitive control
+\item Breaking physical rules intentionally can produce compelling results
+\item The "correct" approach is the one that best reveals the structure of your system
+\end{itemize}
+
+The mathematics presented here are tools, not rules. The most interesting visualizations often come from understanding why these techniques work, then deliberately violating those principles in controlled ways to achieve specific aesthetic goals.
+
+\end{document}

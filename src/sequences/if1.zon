@@ -1,0 +1,29 @@
+.{
+    // .seed = 15612773627360820204,
+    // .seed = 1839390891875992502,
+    // .seed = 17683292113234433914,
+
+
+    .frame = .{ .width = 12.0, .height = 5.0 },
+    .dpu = 700,
+
+    // too few maps (< 200) reduces complexity
+    // too many (> 1000) causes blurriness/blandness
+    //   I suspect that the sampling over the IFSes tends toward averaging
+    //   when an IFS is randomly selected it tends to be like the mean
+    //   (close to 0, highly compressive)
+    .n_maps = 400,
+
+    // bulk size of patterns / general compressiveness
+    //   if larger than about 1 there's a good chance of all the points escaping
+    //   if smaller than 0.2 or so the pattern barely explores the space
+    .std_dev = 0.75,
+
+    // each iteration doubles the number of active points
+    //   2^28 ~= 270k
+    // try fixing the seed and increasing this to show new elements being added
+    .n_iters = 28,
+
+    // number of initial starting points, sim time is linear in this parameter
+    .n_seeds = 3,
+}

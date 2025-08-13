@@ -1,0 +1,26 @@
+.{
+    .name = .sequences,
+    .version = "0.0.0",
+    .fingerprint = 0xb7e0b09cc019a728, // Changing this has security and trust implications.
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+    .minimum_zig_version = "0.14.1",
+
+    .dependencies = .{
+        .zigimg = .{
+            .url = "git+https://github.com/zigimg/zigimg.git#b1c5beea3b200a949fe7edf15ba8317cb9253efe",
+            .hash = "zigimg-0.1.0-8_eo2lrXEgBlEihqJdiw_ZtxgL-vO72ajJpmOdO59qxp",
+        },
+        .zglfw = .{
+            .url = "git+https://github.com/IridescenceTech/zglfw.git#5d25d66b3d4912c9cb66e4db9dfb80a6eecc84ad",
+            .hash = "zglfw-0.1.0-BghZXfnRAACSrPga22je1XilEj1QNXrtv6w4HIUFqdks",
+        },
+        .vulkan = .{
+            .url = "git+https://github.com/andrewrk/vulkan-zig.git#28c14dcf37715be5c6de391cbfd394152969bd35",
+            .hash = "vulkan-0.0.0-AAAAAGqWAwAeSE4XPnBjTmZIZHYyI0J3A-Z38oxj6-yT",
+        },
+        .vulkan_headers = .{
+            .url = "https://github.com/KhronosGroup/Vulkan-Headers/archive/v1.3.283.tar.gz",
+            .hash = "N-V-__8AAAkkoQGn5z1yoNVrwqZfnYmZp8AZ5CJgoHRMQI0c",
+        },
+    },
+}
