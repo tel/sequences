@@ -53,7 +53,7 @@ pub fn Make(comptime T: type) type {
         }
 
         /// Get the current sample. Valid until next add() call.
-        pub fn sample(self: *const Self) []const T {
+        pub fn sample(self: *Self) []T {
             return self.items[0..self.sampleSize()];
         }
 

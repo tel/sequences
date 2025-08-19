@@ -9,7 +9,6 @@
     .std_dev = 0.8,
 
     .n_iters = 1_000_000_000,
-    .n_seeds = 1,
 
     .nonlins = .{ .swirl, .handkerchief, .sin },
 }
