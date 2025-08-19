@@ -30,24 +30,31 @@ pub fn Make(comptime T: type) type {
             self.allocator.free(self.items);
         }
 
-        /// Add an item to the stream. May replace an existing item in the reservoir.
+        /// The reservoir is full when we've accumulated at least `capacity` many observations.
+        pub fn isFull(self: *Self) bool {
+            return self.count >= self.capacity;
+        }
+
+        /// Add an item to the stream. When the reservoir is full, this may
+        /// replace an existing item in the reservoir.
+        ///
+        /// Note, this branch should be fairly predictable. It switches exactly
+        /// once, permanently.
         pub fn add(self: *Self, item: T) void {
-            if (self.count < self.capacity) {
-                // Reservoir not full, just add
-                self.items[self.count] = item;
-            } else {
-                // Reservoir full, maybe replace random item
+            if (self.isFull()) {
                 const j = self.rng.uintLessThan(usize, self.count + 1);
                 if (j < self.capacity) {
                     self.items[j] = item;
                 }
+            } else {
+                self.items[self.count] = item;
             }
             self.count += 1;
         }
 
         /// Get the current sample. Valid until next add() call.
         pub fn sample(self: *const Self) []const T {
-            return self.items[0..@min(self.count, self.capacity)];
+            return self.items[0..self.sampleSize()];
         }
 
         /// Get number of items seen (may be larger than sample size)
