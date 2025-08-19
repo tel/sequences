@@ -1,7 +1,6 @@
 const std = @import("std");
 
 const sq = @import("sequences");
-const im = @import("zigimg");
 
 const Aff = @import("if/Aff.zig");
 
